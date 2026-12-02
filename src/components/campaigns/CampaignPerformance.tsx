@@ -7,6 +7,7 @@ import { ChangeCapsule } from "@/components/campaigns/CampaignSummary";
 import PerformanceChart, { type PerformanceRange } from "@/components/charts/PerformanceChart";
 import { type TimeRange } from "@/components/charts/timeRanges";
 import { useCampaignHistory } from "@/hooks/useCampaignHistory";
+import { usePerformanceMode } from "@/hooks/useDisplayPreferences";
 import {
   buildPerformanceSeries,
   getPerformanceWindow,
@@ -92,7 +93,8 @@ function PerformanceSkeleton() {
  * every figure the chart draws is readable as text, hover or not.
  */
 export default function CampaignPerformance({ campaign, quotes, range }: CampaignPerformanceProps) {
-  const [mode, setMode] = useState<PerformanceMode>("pnl");
+  // Remembered in a cookie, so every campaign opens on the metric picked last.
+  const [mode, setMode] = usePerformanceMode();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   /** A span being measured on the chart; only set while the gesture is held. */
   const [measured, setMeasured] = useState<PerformanceRange | null>(null);

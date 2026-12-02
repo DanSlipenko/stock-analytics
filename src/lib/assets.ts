@@ -50,6 +50,9 @@ export const slugify = (value: string) =>
 // Normalize an asset/institution name so different spellings collapse together.
 export const normalizeName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 
+/** The /assets/[slug] page that lists everything held in this asset/account. */
+export const assetSlug = (institution: string) => slugify(normalizeName(institution));
+
 // Group all holdings by the asset (institution) they belong to.
 export function buildAssetGroups(campaigns: Campaign[]): AssetGroup[] {
   const groups = new Map<string, AssetGroup>();
@@ -66,7 +69,7 @@ export function buildAssetGroups(campaigns: Campaign[]): AssetGroup[] {
       const key = normalizeName(institution);
 
       if (!groups.has(key)) {
-        groups.set(key, { key, slug: slugify(key), name: institution, stocks: [] });
+        groups.set(key, { key, slug: assetSlug(institution), name: institution, stocks: [] });
       }
 
       groups.get(key)!.stocks.push({

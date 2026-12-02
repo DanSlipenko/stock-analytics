@@ -1787,19 +1787,31 @@ button.chart-stock-symbol {
 }
 
 button.chart-stock-symbol:focus-visible,
-.chart-stock-campaign:focus-visible {
+.chart-stock-campaign:focus-visible,
+.chart-stock-account:focus-visible {
   outline: 2px solid var(--campaigns-focus);
   outline-offset: 2px;
 }
 
-.chart-stock-campaign {
+/* Secondary links beside the symbol: the campaign on an asset page, the
+   account (money location) on a campaign page. */
+.chart-stock-campaign,
+.chart-stock-account {
   font-size: 13px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
+.chart-stock-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .chart-stock-campaign:hover,
-.chart-stock-campaign:active {
+.chart-stock-campaign:active,
+.chart-stock-account:hover,
+.chart-stock-account:active {
   color: var(--text-primary);
 }
 
@@ -1840,6 +1852,13 @@ button.chart-stock-symbol:focus-visible,
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* "of N bought" after the shares still held */
+.chart-stock-metrics dd small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 /* Stock table, inside a panel */

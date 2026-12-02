@@ -16,7 +16,9 @@ import { useRouter, useParams } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { useStockQuotes } from "@/hooks/useStockQuote";
 import { usePeriodPrices } from "@/hooks/usePeriodPrices";
-import StockChart, { ChartAlertRule, TimeRange } from "@/components/charts/StockChart";
+import StockChart, { ChartAlertRule } from "@/components/charts/StockChart";
+import { useChartRange, useViewMode } from "@/hooks/useDisplayPreferences";
+import type { ViewMode } from "@/lib/displayPreferences";
 import TimeRangeFilter from "@/components/charts/TimeRangeFilter";
 import StockDetailDrawer from "@/components/charts/StockDetailDrawer";
 import CampaignSummary, { SummaryMetric } from "@/components/campaigns/CampaignSummary";
@@ -41,6 +43,7 @@ import {
   sortStarredFirst,
   statsForStocks,
 } from "@/lib/assets";
+import { formatShares } from "@/lib/shares";
 
 const QuoteCellSkeleton = ({ width = 72 }: { width?: number }) => (
   <Skeleton.Input active size="small" style={{ width, minWidth: width }} />
@@ -114,8 +117,10 @@ export default function AssetDetailPage() {
   const { state, dispatch } = useStore();
   const slug = params.slug as string;
 
-  const [viewMode, setViewMode] = useState<"list" | "candlestick" | "area">("list");
-  const [globalTimeRange, setGlobalTimeRange] = useState<TimeRange>("3M");
+  // Remembered in cookies and shared by every page that lists stocks, so each
+  // opens on the view and range picked last.
+  const [viewMode, setViewMode] = useViewMode("list");
+  const [globalTimeRange, setGlobalTimeRange] = useChartRange();
   const [drawerSymbol, setDrawerSymbol] = useState<string | null>(null);
 
   const campaigns = state.campaigns;
@@ -515,6 +520,7 @@ export default function AssetDetailPage() {
     const quote = quotes[stock.symbol];
     const currentPrice = quote?.currentPrice;
     const remaining = getRemainingShares(stock);
+    const sold = getSoldShares(stock);
     const lastDayMovement = getDisplayLastDayMovement(stock, quote);
     const priceForPnl = currentPrice ?? stock.buyPrice;
     const costPerShare = getCostPerShare(stock);
@@ -584,6 +590,18 @@ export default function AssetDetailPage() {
                 <div>
                   <dt>Current Price</dt>
                   <dd>{currentPriceValue}</dd>
+                </div>
+                <div>
+                  <dt>Shares</dt>
+                  <dd>
+                    {formatShares(remaining)}
+                    {sold > 0 && <small> / {formatShares(stock.shares)}</small>}
+                  </dd>
+                </div>
+                {/* The position's total, worked out as in the list view's Sellable Value column. */}
+                <div>
+                  <dt>Sellable Value</dt>
+                  <dd>{quotesPending ? <QuoteCellSkeleton width={96} /> : formatCurrency(remaining * priceForPnl)}</dd>
                 </div>
                 <div>
                   <dt>Last Day</dt>
@@ -671,14 +689,14 @@ export default function AssetDetailPage() {
             <h2 id="asset-stocks-title" className="campaigns-section-title">
               Stocks {activeStocks.length > 0 && <span className="campaigns-section-count">{activeStocks.length}</span>}
             </h2>
-            <Segmented
+            <Segmented<ViewMode>
               options={[
                 { value: "list", icon: <UnorderedListOutlined />, title: "List" },
                 { value: "candlestick", icon: <AppstoreOutlined />, title: "Candlestick charts" },
                 { value: "area", icon: <LineChartOutlined />, title: "Area charts" },
               ]}
               value={viewMode}
-              onChange={(v) => setViewMode(v as "list" | "candlestick" | "area")}
+              onChange={setViewMode}
             />
           </div>
 

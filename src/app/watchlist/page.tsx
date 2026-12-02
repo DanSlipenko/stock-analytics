@@ -7,7 +7,9 @@ import { useStore } from "@/context/StoreContext";
 import { useStockQuotes } from "@/hooks/useStockQuote";
 import SymbolSearch from "@/components/shared/SymbolSearch";
 import StockDetailDrawer from "@/components/charts/StockDetailDrawer";
-import StockChart, { ChartAlertRule, TimeRange } from "@/components/charts/StockChart";
+import StockChart, { ChartAlertRule } from "@/components/charts/StockChart";
+import { useChartRange, useViewMode } from "@/hooks/useDisplayPreferences";
+import type { ViewMode } from "@/lib/displayPreferences";
 import TimeRangeFilter from "@/components/charts/TimeRangeFilter";
 import PnLDisplay from "@/components/shared/PnLDisplay";
 import { formatUsd } from "@/lib/campaignFormat";
@@ -38,8 +40,10 @@ export default function WatchlistPage() {
   const [loading, setLoading] = useState(false);
   const [selectedSymbol, setSelectedSymbol] = useState("");
   const [drawerSymbol, setDrawerSymbol] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "candlestick" | "area">("list");
-  const [globalTimeRange, setGlobalTimeRange] = useState<TimeRange>("3M");
+  // Remembered in cookies and shared by every page that lists stocks, so each
+  // opens on the view and range picked last.
+  const [viewMode, setViewMode] = useViewMode("list");
+  const [globalTimeRange, setGlobalTimeRange] = useChartRange();
 
   const symbols = useMemo(() => state.watchlist.map((w) => w.symbol), [state.watchlist]);
   const { quotes } = useStockQuotes(symbols);
@@ -219,14 +223,14 @@ export default function WatchlistPage() {
               <h2 id="watchlist-stocks-title" className="campaigns-section-title">
                 Stocks <span className="campaigns-section-count">{state.watchlist.length}</span>
               </h2>
-              <Segmented
+              <Segmented<ViewMode>
                 options={[
                   { value: "list", icon: <UnorderedListOutlined />, title: "List" },
                   { value: "candlestick", icon: <AppstoreOutlined />, title: "Candlestick charts" },
                   { value: "area", icon: <LineChartOutlined />, title: "Area charts" },
                 ]}
                 value={viewMode}
-                onChange={(v) => setViewMode(v as "list" | "candlestick" | "area")}
+                onChange={setViewMode}
               />
             </div>
 
