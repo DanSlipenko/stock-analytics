@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isUsMarketOpen, isUsSessionSymbol, lastUsMarketClose, quoteIsCurrent } from '@/lib/marketHours';
+import {
+  isUsMarketOpen,
+  isUsSessionSymbol,
+  lastSessionStart,
+  lastUsMarketClose,
+  quoteIsCurrent,
+  quoteIsOutdated,
+} from '@/lib/marketHours';
 
 const at = (iso: string) => Date.parse(iso);
 const MINUTE = 60_000;
@@ -59,4 +66,41 @@ test('after the close, a post-close stock quote is reused for up to an hour', ()
   const open = at('2026-11-24T16:00:00Z');
   assert.equal(quoteIsCurrent('AAPL', open - 20_000, 30_000, open), true);
   assert.equal(quoteIsCurrent('AAPL', open - 2 * MINUTE, 30_000, open), false);
+});
+
+test('the last session starts at ET midnight of the trading day that closed last', () => {
+  // Wed 2026-12-02, 17:00 ET (after the close): today's session. EST, so midnight is 05:00Z.
+  assert.equal(lastSessionStart(at('2026-12-02T22:00:00Z')), at('2026-12-02T05:00:00Z'));
+  // 10:00 ET the same day, market open: the last finished session is Tuesday's.
+  assert.equal(lastSessionStart(at('2026-12-02T15:00:00Z')), at('2026-12-01T05:00:00Z'));
+  // Saturday: Friday's session.
+  assert.equal(lastSessionStart(at('2026-11-21T17:00:00Z')), at('2026-11-20T05:00:00Z'));
+  // Daylight time: midnight EDT is 04:00Z.
+  assert.equal(lastSessionStart(at('2026-07-15T23:00:00Z')), at('2026-07-15T04:00:00Z'));
+});
+
+test('a quote from before the last session is outdated', () => {
+  const afterClose = at('2026-12-02T22:00:00Z');
+  // The ABNB case: a cache handed back October 7's quote on December 2.
+  assert.equal(quoteIsOutdated('ABNB', at('2026-10-07T20:00:00Z'), afterClose), true);
+  assert.equal(quoteIsOutdated('ABNB', at('2026-12-01T21:00:00Z'), afterClose), true);
+  // Finnhub stamps the last trade; Yahoo's daily bar is stamped at the open. Both are today's.
+  assert.equal(quoteIsOutdated('ABNB', at('2026-12-02T21:00:00Z'), afterClose), false);
+  assert.equal(quoteIsOutdated('ABNB', at('2026-12-02T14:30:00Z'), afterClose), false);
+
+  // During the session, yesterday's close is still acceptable (a fund's NAV, a stock before its first trade).
+  const open = at('2026-12-02T15:00:00Z');
+  assert.equal(quoteIsOutdated('FZROX', at('2026-12-01T21:00:00Z'), open), false);
+  assert.equal(quoteIsOutdated('FZROX', at('2026-11-30T21:00:00Z'), open), true);
+
+  // Over the weekend, Friday's quote is current.
+  assert.equal(quoteIsOutdated('AAPL', at('2026-11-20T21:00:00Z'), at('2026-11-22T12:00:00Z')), false);
+
+  // Other markets only need to be from the last four days.
+  assert.equal(quoteIsOutdated('BINANCE:BTCUSDT', afterClose - 60 * MINUTE, afterClose), false);
+  assert.equal(quoteIsOutdated('BINANCE:BTCUSDT', afterClose - 5 * 24 * 60 * MINUTE, afterClose), true);
+
+  // No usable time: don't second-guess the quote.
+  assert.equal(quoteIsOutdated('AAPL', Number.NaN, afterClose), false);
+  assert.equal(quoteIsOutdated('AAPL', 0, afterClose), false);
 });

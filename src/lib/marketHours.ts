@@ -78,6 +78,28 @@ export function lastUsMarketClose(now = Date.now()) {
   return now;
 }
 
+/** Midnight ET at the start of the trading day that closed last (see lastUsMarketClose). */
+export function lastSessionStart(now = Date.now()) {
+  const { year, month, day } = etParts(lastUsMarketClose(now));
+  return etWallTimeToEpoch(year, month, day, 0);
+}
+
+/** Non-US symbols keep their own hours; this covers a long weekend. */
+const MAX_OTHER_QUOTE_AGE = 4 * 24 * HOUR;
+
+/**
+ * Whether a quote's own market time shows it predates the price it should
+ * carry: for a US stock, a time before the trading day that closed last, which
+ * only a cache can produce. Compared by day, not time, because Yahoo stamps a
+ * daily quote with the session's open rather than its last trade. Mutual funds
+ * between the close and their NAV posting, and exchange holidays, also count as
+ * outdated; that costs a refetch and nothing else.
+ */
+export function quoteIsOutdated(symbol: string, quoteTime: number, now = Date.now()) {
+  if (!Number.isFinite(quoteTime) || quoteTime <= 0) return false;
+  return isUsSessionSymbol(symbol) ? quoteTime < lastSessionStart(now) : now - quoteTime > MAX_OTHER_QUOTE_AGE;
+}
+
 /** After the close, how long a post-close quote is reused. Stock closes settle
  * within minutes, but mutual fund NAVs post hours later, so an after-close quote
  * can't be trusted until the next open. */

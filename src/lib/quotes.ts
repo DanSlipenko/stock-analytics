@@ -1,4 +1,5 @@
 import { StockQuote } from '@/types';
+import { quoteIsOutdated } from './marketHours';
 
 const FINNHUB_KEY = process.env.FINNHUB_API_KEY;
 
@@ -121,8 +122,16 @@ async function fetchBinanceQuote(symbol: string, cacheInit: RequestInit): Promis
 
 /** Returns null when no upstream can price the symbol. */
 export async function getQuote(symbol: string, { refresh = false } = {}): Promise<StockQuote | null> {
-  const cacheInit = upstreamCache(refresh, 30);
+  const quote = await fetchQuote(symbol, upstreamCache(refresh, 30));
+  if (!quote || refresh || !quoteIsOutdated(symbol, quote.timestamp)) return quote;
 
+  // Next hands back an expired cache entry once while it revalidates in the
+  // background, and a quote's URL never changes, so a symbol nobody asked about
+  // for weeks comes back with weeks-old prices. Ask the upstream directly.
+  return (await fetchQuote(symbol, { cache: 'no-store' })) ?? quote;
+}
+
+async function fetchQuote(symbol: string, cacheInit: RequestInit): Promise<StockQuote | null> {
   if (symbol.startsWith('BINANCE:')) {
     const binanceQuote = await fetchBinanceQuote(symbol, cacheInit);
     if (binanceQuote) return binanceQuote;
