@@ -1755,6 +1755,14 @@ body {
   padding: 10px 12px 10px 8px;
 }
 
+/* The Prepare toggle and the actions menu, together at the card's top right. */
+.chart-stock-card-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
 .campaigns-page .chart-stock-title {
   display: flex;
   flex: 1 1 auto;

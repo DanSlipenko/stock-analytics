@@ -51,7 +51,10 @@ export default function StockActionsDropdown({
 
   return (
     <div {...wrapperProps}>
-      <DropdownMenu>
+      {/* Not modal: a modal menu keeps trapping focus while its close animation
+          runs, and the dialog each item opens traps focus too. The two kept
+          pulling focus from each other until the browser's stack overflowed. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger>
           <Button variant="ghost" size="icon-sm" aria-label="Stock actions">
             <MoreHorizontal />

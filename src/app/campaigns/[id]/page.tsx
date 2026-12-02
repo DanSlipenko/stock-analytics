@@ -1,26 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import {
-  Button,
-  Table,
-  Tag,
-  Skeleton,
-  Empty,
-  Space,
-  Input,
-  Select,
-  InputNumber,
-  message,
-  Popconfirm,
-  Divider,
-  Segmented,
-  Modal,
-  Form,
-  Radio,
-  List,
-  Typography,
-} from "antd";
+import { Button, Table, Tag, Skeleton, Empty, Space, Input, Select, message, Divider, Segmented } from "antd";
 import {
   PlusOutlined,
   ArrowLeftOutlined,
@@ -29,7 +10,6 @@ import {
   LineChartOutlined,
   UnorderedListOutlined,
   AppstoreOutlined,
-  BellOutlined,
   StarFilled,
   StarOutlined,
   WalletOutlined,
@@ -39,12 +19,13 @@ import { useRouter, useParams } from "next/navigation";
 import { useStore } from "@/context/StoreContext";
 import { useStockQuotes } from "@/hooks/useStockQuote";
 import { usePeriodPrices } from "@/hooks/usePeriodPrices";
-import { Campaign, CampaignStock, MoneyLocation, StockNotification, StockQuote } from "@/types";
+import { Campaign, CampaignStock, MoneyLocation, StockQuote } from "@/types";
 import AddStockModal from "@/components/campaigns/AddStockModal";
 import SellStockModal from "@/components/campaigns/SellStockModal";
 import EditStockModal from "@/components/campaigns/EditStockModal";
 import EditTransactionModal from "@/components/campaigns/EditTransactionModal";
 import StockActionsDropdown from "@/components/campaigns/StockActionsDropdown";
+import StockAlertsModal from "@/components/campaigns/StockAlertsModal";
 import StockChart, { ChartAlertRule } from "@/components/charts/StockChart";
 import { useChartRange, useViewMode } from "@/hooks/useDisplayPreferences";
 import type { ViewMode } from "@/lib/displayPreferences";
@@ -58,6 +39,7 @@ import { calculateCampaignStats, calculateCampaignAnnualPnL } from "@/lib/campai
 import { getCampaignMetaParts, pluralize } from "@/lib/campaignFormat";
 import { getSoldShares, getRemainingShares, isSoldOut, getCostPerShare, getSaleRealizedPnL, formatShares } from "@/lib/shares";
 import { assetSlug, institutionOf } from "@/lib/assets";
+import { notificationIsHit } from "@/lib/chartAlerts";
 import { cn } from "@/lib/utils";
 
 type LocationStats = {
@@ -72,26 +54,6 @@ type LastDayMovement = {
 const formatCurrency = (value: number) => `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-
-const getNotificationTargetPrice = (notification: StockNotification) => {
-  if (notification.targetPrice != null) return notification.targetPrice;
-  if (notification.targetPercent == null) return null;
-
-  const multiplier = notification.type === "above" ? 1 + notification.targetPercent / 100 : 1 - notification.targetPercent / 100;
-
-  return notification.referencePrice * multiplier;
-};
-
-const formatNotification = (notification: StockNotification) => {
-  const direction = notification.type === "above" ? "Goes above" : "Drops below";
-  const targetPrice = getNotificationTargetPrice(notification);
-  const target =
-    notification.targetPrice != null ?
-      formatCurrency(notification.targetPrice)
-    : `${notification.targetPercent}% (${targetPrice ? formatCurrency(targetPrice) : "—"})`;
-
-  return `${direction} ${target}`;
-};
 
 const getRealizedPnL = (stock: CampaignStock) =>
   stock.transactions.reduce((sum, transaction) => sum + getSaleRealizedPnL(stock, transaction), 0);
@@ -266,7 +228,6 @@ export default function CampaignDetailPage() {
   const router = useRouter();
   const params = useParams();
   const { state, dispatch } = useStore();
-  const [notificationForm] = Form.useForm();
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [loading, setLoading] = useState(true);
   const [addStockModal, setAddStockModal] = useState(false);
@@ -274,8 +235,7 @@ export default function CampaignDetailPage() {
   const [sellStock, setSellStock] = useState<CampaignStock | null>(null);
   const [editStock, setEditStock] = useState<CampaignStock | null>(null);
   const [editTransaction, setEditTransaction] = useState<{ stock: CampaignStock; transaction: any } | null>(null);
-  const [notificationStock, setNotificationStock] = useState<CampaignStock | null>(null);
-  const [savingNotification, setSavingNotification] = useState(false);
+  const [alertStockId, setAlertStockId] = useState<string | null>(null);
   const [drawerSymbol, setDrawerSymbol] = useState<string | null>(null);
 
   // Remembered in cookies and shared by every page that lists stocks, so each
@@ -288,7 +248,6 @@ export default function CampaignDetailPage() {
   const [localLocations, setLocalLocations] = useState<MoneyLocation[]>([]);
 
   const campaignId = params.id as string;
-  const notificationThresholdType = Form.useWatch("thresholdType", notificationForm) || "price";
 
   // Fetch campaign
   useEffect(() => {
@@ -320,72 +279,6 @@ export default function CampaignDetailPage() {
   const { yearStartPrices, loading: periodPricesLoading } = usePeriodPrices(symbols);
   const quotesPending = symbols.length > 0 && quotesLoading && Object.keys(quotes).length === 0;
   const periodPricesPending = symbols.length > 0 && periodPricesLoading && Object.keys(yearStartPrices).length === 0;
-
-  const saveStockNotifications = useCallback(
-    async (stockId: string, notifications: StockNotification[]) => {
-      if (!campaign) return false;
-
-      const updatedStocks = campaign.stocks.map((stock) => (stock._id === stockId ? { ...stock, notifications } : stock));
-
-      setSavingNotification(true);
-      try {
-        const res = await fetch(`/api/campaigns/${campaign._id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stocks: updatedStocks }),
-        });
-
-        if (res.ok) {
-          const updated = await res.json();
-          dispatch({ type: "UPDATE_CAMPAIGN", payload: updated });
-          setCampaign(updated);
-          setNotificationStock(updated.stocks.find((stock: CampaignStock) => stock._id === stockId) || null);
-          return true;
-        }
-
-        message.error("Unable to save notification");
-        return false;
-      } catch (e) {
-        console.error("Save notifications error:", e);
-        message.error("Unable to save notification");
-        return false;
-      } finally {
-        setSavingNotification(false);
-      }
-    },
-    [campaign, dispatch],
-  );
-
-  const addStockNotification = useCallback(async () => {
-    if (!notificationStock?._id) return;
-
-    const values = await notificationForm.validateFields();
-    const nextNotification: StockNotification = {
-      type: values.direction,
-      referencePrice: notificationStock.buyPrice,
-      targetPrice: values.thresholdType === "price" ? values.targetValue : undefined,
-      targetPercent: values.thresholdType === "percent" ? values.targetValue : undefined,
-      createdAt: new Date().toISOString(),
-    };
-
-    const saved = await saveStockNotifications(notificationStock._id, [...(notificationStock.notifications || []), nextNotification]);
-    if (saved) {
-      notificationForm.resetFields();
-      notificationForm.setFieldsValue({ thresholdType: "price", direction: "above" });
-      message.success("Notification added");
-    }
-  }, [notificationForm, notificationStock, saveStockNotifications]);
-
-  const deleteStockNotification = useCallback(
-    async (index: number) => {
-      if (!notificationStock?._id) return;
-
-      const notifications = (notificationStock.notifications || []).filter((_, notificationIndex) => notificationIndex !== index);
-      const saved = await saveStockNotifications(notificationStock._id, notifications);
-      if (saved) message.success("Notification removed");
-    },
-    [notificationStock, saveStockNotifications],
-  );
 
   // Save money locations
   const saveLocations = useCallback(async () => {
@@ -818,10 +711,7 @@ export default function CampaignDetailPage() {
                 <StockActionsDropdown
                   hasRemaining={!soldOut}
                   showAlerts
-                  onAlerts={() => {
-                    setNotificationStock(stock);
-                    notificationForm.setFieldsValue({ thresholdType: "price", direction: "above" });
-                  }}
+                  onAlerts={() => setAlertStockId(stock._id ?? null)}
                   onSell={() => setSellStock(stock)}
                   onBuyMore={() => setBuyMoreStock(stock)}
                   onEdit={() => setEditStock(stock)}
@@ -982,14 +872,7 @@ export default function CampaignDetailPage() {
     const realized = getRealizedPnL(stock);
     const realizedPct = getRealizedPnLPercent(stock);
     const soldPrice = getAverageSoldPrice(stock);
-    const triggeredCount =
-      currentPrice == null ? 0 : (
-        notifications.filter((notification) => {
-          const targetPrice = getNotificationTargetPrice(notification);
-          if (targetPrice == null) return false;
-          return notification.type === "above" ? currentPrice >= targetPrice : currentPrice <= targetPrice;
-        }).length
-      );
+    const triggeredCount = notifications.filter((notification) => notificationIsHit(notification, currentPrice)).length;
 
     if (stock.buyDate) {
       const d = new Date(stock.buyDate);
@@ -1070,10 +953,7 @@ export default function CampaignDetailPage() {
           <StockActionsDropdown
             hasRemaining={!soldOut}
             showAlerts
-            onAlerts={() => {
-              setNotificationStock(stock);
-              notificationForm.setFieldsValue({ thresholdType: "price", direction: "above" });
-            }}
+            onAlerts={() => setAlertStockId(stock._id ?? null)}
             onSell={() => setSellStock(stock)}
             onBuyMore={() => setBuyMoreStock(stock)}
             onEdit={() => setEditStock(stock)}
@@ -1398,105 +1278,13 @@ export default function CampaignDetailPage() {
         stock={editTransaction?.stock || null}
         transaction={editTransaction?.transaction || null}
       />
-      <Modal
-        title={<span style={{ fontSize: 18, fontWeight: 600 }}>{notificationStock?.symbol} Chart Alerts</span>}
-        open={!!notificationStock}
-        onCancel={() => {
-          setNotificationStock(null);
-          notificationForm.resetFields();
-        }}
-        footer={null}
-        width={540}
-        className="chart-alert-modal"
-        destroyOnClose>
-        {notificationStock && (
-          <div style={{ marginTop: 16 }}>
-            <Typography.Text type="secondary">
-              Percentage alerts use the buy price as the reference: {formatCurrency(notificationStock.buyPrice)}.
-            </Typography.Text>
-
-            <Form
-              form={notificationForm}
-              layout="vertical"
-              initialValues={{ thresholdType: "price", direction: "above" }}
-              style={{ marginTop: 16 }}>
-              <Form.Item name="direction" label="Highlight when price...">
-                <Radio.Group>
-                  <Radio.Button value="above">Goes Above</Radio.Button>
-                  <Radio.Button value="below">Drops Below</Radio.Button>
-                </Radio.Group>
-              </Form.Item>
-
-              <Form.Item name="thresholdType" label="Target Type">
-                <Radio.Group>
-                  <Radio value="price">Fixed Price ($)</Radio>
-                  <Radio value="percent">Percentage from Buy Price (%)</Radio>
-                </Radio.Group>
-              </Form.Item>
-
-              <Form.Item name="targetValue" label="Value" rules={[{ required: true, message: "Enter a target value" }]}>
-                <InputNumber
-                  prefix={notificationThresholdType === "price" ? "$" : undefined}
-                  suffix={notificationThresholdType === "percent" ? "%" : undefined}
-                  style={{ width: "100%" }}
-                  size="large"
-                  min={0.01}
-                  step={notificationThresholdType === "price" ? 0.01 : 0.1}
-                />
-              </Form.Item>
-
-              <Button type="primary" icon={<BellOutlined />} onClick={addStockNotification} loading={savingNotification} block>
-                Add Chart Alert
-              </Button>
-            </Form>
-
-            <Divider titlePlacement="start" style={{ margin: "24px 0 12px" }}>
-              <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>Active alerts</span>
-            </Divider>
-
-            {(notificationStock.notifications || []).length === 0 ?
-              <Empty
-                description={<span style={{ color: "var(--text-secondary)" }}>No chart alerts for this stock yet.</span>}
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-              />
-            : <List
-                size="small"
-                dataSource={notificationStock.notifications || []}
-                renderItem={(notification, index) => {
-                  const targetPrice = getNotificationTargetPrice(notification);
-                  const currentPrice = quotes[notificationStock.symbol]?.currentPrice;
-                  const isTriggered =
-                    targetPrice != null && currentPrice != null ?
-                      notification.type === "above" ?
-                        currentPrice >= targetPrice
-                      : currentPrice <= targetPrice
-                    : false;
-
-                  return (
-                    <List.Item
-                      actions={[
-                        <Popconfirm key="delete" title="Delete alert?" onConfirm={() => deleteStockNotification(index)}>
-                          <Button size="small" type="text" danger icon={<DeleteOutlined />} />
-                        </Popconfirm>,
-                      ]}>
-                      <List.Item.Meta
-                        title={
-                          <Space>
-                            <Typography.Text strong>{formatNotification(notification)}</Typography.Text>
-                            {isTriggered && <Tag color="red">Hit</Tag>}
-                          </Space>
-                        }
-                        description={`Target chart line: ${targetPrice ? formatCurrency(targetPrice) : "—"}`}
-                      />
-                    </List.Item>
-                  );
-                }}
-                style={{ background: "#0f1629", borderRadius: 8, border: "1px solid #1e2a3a", padding: "0 8px" }}
-              />
-            }
-          </div>
-        )}
-      </Modal>
+      <StockAlertsModal
+        campaign={campaign}
+        stockId={alertStockId}
+        quotes={quotes}
+        onClose={() => setAlertStockId(null)}
+        onSaved={setCampaign}
+      />
       <StockDetailDrawer symbol={drawerSymbol} open={!!drawerSymbol} onClose={() => setDrawerSymbol(null)} />
     </div>
   );

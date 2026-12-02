@@ -21,6 +21,12 @@ import { useChartRange, useViewMode } from "@/hooks/useDisplayPreferences";
 import type { ViewMode } from "@/lib/displayPreferences";
 import TimeRangeFilter from "@/components/charts/TimeRangeFilter";
 import StockDetailDrawer from "@/components/charts/StockDetailDrawer";
+import AddStockModal from "@/components/campaigns/AddStockModal";
+import SellStockModal from "@/components/campaigns/SellStockModal";
+import EditStockModal from "@/components/campaigns/EditStockModal";
+import EditTransactionModal from "@/components/campaigns/EditTransactionModal";
+import StockActionsDropdown from "@/components/campaigns/StockActionsDropdown";
+import StockAlertsModal from "@/components/campaigns/StockAlertsModal";
 import CampaignSummary, { SummaryMetric } from "@/components/campaigns/CampaignSummary";
 import MetaLine from "@/components/shared/MetaLine";
 import PnLDisplay from "@/components/shared/PnLDisplay";
@@ -44,6 +50,15 @@ import {
   statsForStocks,
 } from "@/lib/assets";
 import { formatShares } from "@/lib/shares";
+import type { Transaction } from "@/types";
+
+/**
+ * A lot picked from its actions menu. Kept by id, and its campaign and stock
+ * looked up in the store at render, so a dialog always works on the latest
+ * save of the campaign that holds the lot.
+ */
+type StockRef = { campaignId: string; stockId: string };
+type StockAction = StockRef & { kind: "alerts" | "sell" | "buyMore" | "edit" };
 
 const QuoteCellSkeleton = ({ width = 72 }: { width?: number }) => (
   <Skeleton.Input active size="small" style={{ width, minWidth: width }} />
@@ -122,6 +137,8 @@ export default function AssetDetailPage() {
   const [viewMode, setViewMode] = useViewMode("list");
   const [globalTimeRange, setGlobalTimeRange] = useChartRange();
   const [drawerSymbol, setDrawerSymbol] = useState<string | null>(null);
+  const [stockAction, setStockAction] = useState<StockAction | null>(null);
+  const [transactionEdit, setTransactionEdit] = useState<(StockRef & { transaction: Transaction }) | null>(null);
 
   const campaigns = state.campaigns;
 
@@ -143,7 +160,7 @@ export default function AssetDetailPage() {
         message.error("Could not update");
         return false;
       } catch (e) {
-        console.error("Update prepare-to-sell error:", e);
+        console.error("Update campaign stocks error:", e);
         message.error("Could not update");
         return false;
       }
@@ -157,6 +174,17 @@ export default function AssetDetailPage() {
       if (!campaign) return;
       const updatedStocks = campaign.stocks.map((s) => (s._id === stock._id ? { ...s, prepareToSell: !s.prepareToSell } : s));
       await updateCampaignStocks(campaign._id!, updatedStocks);
+    },
+    [state.campaigns, updateCampaignStocks],
+  );
+
+  const deleteStock = useCallback(
+    async (stock: AssetStock) => {
+      const campaign = state.campaigns.find((c) => c._id === stock.campaignId);
+      if (!campaign?._id || !stock._id) return;
+      // The API replaces the campaign's whole list of stocks, so it is built from that campaign alone.
+      const updatedStocks = campaign.stocks.filter((s) => s._id !== stock._id);
+      if (await updateCampaignStocks(campaign._id, updatedStocks)) message.success("Stock removed");
     },
     [state.campaigns, updateCampaignStocks],
   );
@@ -215,6 +243,29 @@ export default function AssetDetailPage() {
   const activeStocks = sorted.filter((stock) => !isSoldOut(stock));
   const soldStocks = sorted.filter(isSoldOut);
   const toRows = (stocks: AssetStock[]) => stocks.map((stock) => ({ ...stock, key: `${stock.campaignId}-${stock._id}` }));
+
+  const openStockAction = (kind: StockAction["kind"], stock: AssetStock) => {
+    if (stock._id) setStockAction({ kind, campaignId: stock.campaignId, stockId: stock._id });
+  };
+  const closeStockAction = () => setStockAction(null);
+
+  // Alerts are chart lines, so the table leaves them out, as on a campaign page.
+  const renderStockActions = (stock: AssetStock, { showAlerts = true } = {}) => (
+    <StockActionsDropdown
+      hasRemaining={!isSoldOut(stock)}
+      showAlerts={showAlerts}
+      onAlerts={() => openStockAction("alerts", stock)}
+      onSell={() => openStockAction("sell", stock)}
+      onBuyMore={() => openStockAction("buyMore", stock)}
+      onEdit={() => openStockAction("edit", stock)}
+      onDelete={() => deleteStock(stock)}
+    />
+  );
+
+  const actionCampaign = stockAction ? campaigns.find((c) => c._id === stockAction.campaignId) : undefined;
+  const actionStock = actionCampaign?.stocks.find((s) => s._id === stockAction?.stockId);
+  const transactionCampaign = transactionEdit ? campaigns.find((c) => c._id === transactionEdit.campaignId) : undefined;
+  const transactionStock = transactionCampaign?.stocks.find((s) => s._id === transactionEdit?.stockId);
 
   const prepareStocks = activeStocks.filter((stock) => stock.prepareToSell);
   const prepareValue = prepareStocks.reduce((sum, stock) => {
@@ -380,6 +431,13 @@ export default function AssetDetailPage() {
           <SellToggle flagged={Boolean(record.prepareToSell)} onToggle={() => togglePrepareToSell(record)} />
         ),
     },
+    {
+      title: "",
+      key: "actions",
+      width: 48,
+      align: "right" as const,
+      render: (_: unknown, record: AssetStock) => renderStockActions(record, { showAlerts: false }),
+    },
   ];
 
   const renderStockTable = (stocks: AssetStock[]) => (
@@ -388,7 +446,7 @@ export default function AssetDetailPage() {
         dataSource={toRows(stocks)}
         columns={stockColumns}
         pagination={false}
-        scroll={{ x: 1080 }}
+        scroll={{ x: 1130 }}
         rowClassName={(record) => (record.prepareToSell && !isSoldOut(record) ? "asset-prepare-sell-row" : "")}
       />
     </div>
@@ -428,6 +486,7 @@ export default function AssetDetailPage() {
                   {soldOut ?
                     <span className="campaign-status">Sold</span>
                   : <SellToggle flagged={flagged} onToggle={() => togglePrepareToSell(stock)} />}
+                  {renderStockActions(stock)}
                 </div>
               </div>
 
@@ -554,7 +613,10 @@ export default function AssetDetailPage() {
             {soldOut && <span className="campaign-status">Sold</span>}
             {renderCampaignLink(stock, "chart-stock-campaign")}
           </div>
-          {!soldOut && <SellToggle flagged={flagged} onToggle={() => togglePrepareToSell(stock)} />}
+          <div className="chart-stock-card-actions">
+            {!soldOut && <SellToggle flagged={flagged} onToggle={() => togglePrepareToSell(stock)} />}
+            {renderStockActions(stock)}
+          </div>
         </div>
         <StockChart
           symbol={stock.symbol}
@@ -731,6 +793,41 @@ export default function AssetDetailPage() {
           }
         </section>
       </div>
+
+      {stockAction && actionCampaign && actionStock && (
+        <>
+          {stockAction.kind === "alerts" && (
+            <StockAlertsModal campaign={actionCampaign} stockId={stockAction.stockId} quotes={quotes} onClose={closeStockAction} />
+          )}
+          {stockAction.kind === "sell" && (
+            <SellStockModal open onClose={closeStockAction} campaign={actionCampaign} stock={actionStock} />
+          )}
+          {stockAction.kind === "buyMore" && (
+            <AddStockModal open onClose={closeStockAction} campaign={actionCampaign} stock={actionStock} />
+          )}
+          {stockAction.kind === "edit" && (
+            <EditStockModal
+              open
+              onClose={closeStockAction}
+              campaign={actionCampaign}
+              stock={actionStock}
+              onEditTransaction={(stock, transaction) => {
+                setStockAction(null);
+                if (stock._id) setTransactionEdit({ campaignId: stockAction.campaignId, stockId: stock._id, transaction });
+              }}
+            />
+          )}
+        </>
+      )}
+      {transactionEdit && transactionCampaign && transactionStock && (
+        <EditTransactionModal
+          open
+          onClose={() => setTransactionEdit(null)}
+          campaign={transactionCampaign}
+          stock={transactionStock}
+          transaction={transactionEdit.transaction}
+        />
+      )}
 
       <StockDetailDrawer symbol={drawerSymbol} open={!!drawerSymbol} onClose={() => setDrawerSymbol(null)} />
     </div>
