@@ -4,7 +4,7 @@
  * handler deletes every cache that doesn't carry the current version.
  */
 
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const SHELL_CACHE = `stockpulse-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `stockpulse-static-${CACHE_VERSION}`;
 const PAGES_CACHE = `stockpulse-pages-${CACHE_VERSION}`;
@@ -161,6 +161,9 @@ self.addEventListener('fetch', (event) => {
 
   // Tax plans must reflect current MCP/browser edits and must not persist in offline caches.
   if (url.pathname.startsWith('/api/tax-plans')) return;
+
+  // OAuth approval for AI apps: one-off URLs carrying the request, never worth caching.
+  if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/')) return;
 
   if (isStaticAsset(url)) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));

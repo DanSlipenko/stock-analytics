@@ -3,13 +3,21 @@ import type { NextRequest } from 'next/server';
 import { SESSION_COOKIE, verifySessionToken } from '@/lib/session';
 
 // /api/mcp authenticates with its own bearer token, so Claude can reach it without a browser session.
-const PUBLIC_PATHS = ['/login', '/api/login', '/api/mcp'];
+// The OAuth endpoints and their /.well-known metadata let AI apps sign in to it; /oauth/authorize
+// checks the app password itself.
+const PUBLIC_PATHS = ['/login', '/api/login', '/api/mcp', '/oauth', '/api/oauth', '/.well-known'];
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
-    return NextResponse.next();
+    const response = NextResponse.next();
+    // The approval page takes the password, so it must not be framed by another site.
+    if (pathname.startsWith('/oauth/')) {
+      response.headers.set('X-Frame-Options', 'DENY');
+      response.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    }
+    return response;
   }
 
   const secret = process.env.SESSION_SECRET;

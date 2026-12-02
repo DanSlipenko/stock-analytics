@@ -62,7 +62,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setMobileNavOpen(false);
   };
 
-  if (pathname === "/login") return <>{children}</>;
+  // Sign-in screens, including the OAuth approval page, render without the app chrome.
+  if (pathname === "/login" || pathname.startsWith("/oauth/")) return <>{children}</>;
 
   return (
     <Layout className="app-shell" style={{ minHeight: "100vh" }}>

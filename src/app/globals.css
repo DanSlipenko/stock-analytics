@@ -2364,6 +2364,35 @@ a.grouped-list-row:focus-visible {
   color: var(--text-secondary);
 }
 
+.login-subtitle strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* OAuth approval (/oauth/authorize) reuses the sign-in panel. */
+.authorize-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.authorize-label {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.authorize-error {
+  font-size: 14px;
+  color: var(--loss);
+}
+
+.authorize-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* ---- Empty state ---- */
 .empty-state {
   display: flex;

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'crypto';
 import { createMcpHandler, withMcpAuth } from 'mcp-handler';
+import { MCP_PATH, OAUTH_SCOPE, publicOrigin, verifyAccessToken } from '@/lib/oauth';
 import { registerPortfolioTools } from './tools';
 
 export const runtime = 'nodejs';
@@ -33,14 +34,22 @@ const mcpHandler = createMcpHandler(registerPortfolioTools, {
 
 // The tools write to the live portfolio database, so an unset token fails closed
 // rather than serving an open read/write endpoint.
+//
+// Two kinds of bearer token are accepted: the static MCP_AUTH_TOKEN (clients that
+// can send a header, like Claude) and OAuth access tokens issued by /api/oauth
+// (clients that can only sign in, like ChatGPT).
 const handler = MCP_AUTH_TOKEN
   ? withMcpAuth(
       mcpHandler,
-      (_req, bearerToken) =>
-        bearerToken && isValidToken(bearerToken)
-          ? { token: bearerToken, clientId: 'stock-analytics-mcp', scopes: ['portfolio'] }
-          : undefined,
-      { required: true }
+      (req, bearerToken) => {
+        if (!bearerToken) return undefined;
+        if (isValidToken(bearerToken)) {
+          return { token: bearerToken, clientId: 'stock-analytics-mcp', scopes: [OAUTH_SCOPE] };
+        }
+        const grant = verifyAccessToken(bearerToken, publicOrigin(req.headers, req.url));
+        return grant ? { token: bearerToken, ...grant } : undefined;
+      },
+      { required: true, resourceMetadataPath: `/.well-known/oauth-protected-resource${MCP_PATH}` }
     )
   : async () =>
       Response.json(
