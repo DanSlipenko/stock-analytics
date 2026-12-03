@@ -42,6 +42,14 @@ export default function StockActionsDropdown({
     });
   };
 
+  // Every item opens a dialog. Opened straight from onSelect, the dialog mounts
+  // in the same render that removes this menu, and the menu's focus trap and the
+  // dialog's pull focus from each other until the browser's stack overflows.
+  // Waiting one tick lets the menu close and release focus first.
+  const afterMenuCloses = (action: () => void) => () => {
+    window.setTimeout(action, 0);
+  };
+
   const wrapperProps = stopPropagation ?
     {
       onClick: (event: React.MouseEvent) => event.stopPropagation(),
@@ -51,10 +59,7 @@ export default function StockActionsDropdown({
 
   return (
     <div {...wrapperProps}>
-      {/* Not modal: a modal menu keeps trapping focus while its close animation
-          runs, and the dialog each item opens traps focus too. The two kept
-          pulling focus from each other until the browser's stack overflowed. */}
-      <DropdownMenu modal={false}>
+      <DropdownMenu>
         <DropdownMenuTrigger>
           <Button variant="ghost" size="icon-sm" aria-label="Stock actions">
             <MoreHorizontal />
@@ -62,27 +67,27 @@ export default function StockActionsDropdown({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {showAlerts && onAlerts && (
-            <DropdownMenuItem onSelect={onAlerts}>
+            <DropdownMenuItem onSelect={afterMenuCloses(onAlerts)}>
               <Bell />
               Alerts
             </DropdownMenuItem>
           )}
           {hasRemaining && (
-            <DropdownMenuItem onSelect={onSell}>
+            <DropdownMenuItem onSelect={afterMenuCloses(onSell)}>
               <TrendingDown />
               Sell
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={onBuyMore}>
+          <DropdownMenuItem onSelect={afterMenuCloses(onBuyMore)}>
             <ShoppingCart />
             Buy More
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onEdit}>
+          <DropdownMenuItem onSelect={afterMenuCloses(onEdit)}>
             <Pencil />
             Edit
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={confirmDelete}>
+          <DropdownMenuItem variant="destructive" onSelect={afterMenuCloses(confirmDelete)}>
             <Trash2 />
             Remove
           </DropdownMenuItem>
